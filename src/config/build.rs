@@ -3,9 +3,13 @@
 //! Contains build settings including paths, minification, typst, tailwind, etc.
 
 use super::defaults;
+use anyhow::bail;
 use educe::Educe;
 use serde::{Deserialize, Serialize};
-use std::path::{Path, PathBuf};
+use std::{
+    path::{Path, PathBuf},
+    str::FromStr,
+};
 
 // ============================================================================
 // Enums
@@ -120,6 +124,12 @@ pub struct BuildConfig {
     #[educe(Default = defaults::build::output())]
     pub output: PathBuf,
 
+    /// Input path. Is a simple pattern. In `content`
+    pub input_path: InputPath,
+
+    /// Output path. Can access variables captures in `input_path`. In `output`
+    pub output_path: OutputPath,
+
     /// Static assets directory (images, CSS, JS).
     #[serde(default = "defaults::build::assets")]
     #[educe(Default = defaults::build::assets())]
@@ -170,6 +180,101 @@ pub struct BuildConfig {
     /// Custom `<head>` elements.
     #[serde(default)]
     pub head: HeadConfig,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct OutputPath(String);
+
+impl Default for OutputPath {
+    fn default() -> Self {
+        Self("{path}.html".into())
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct InputPath(String);
+
+impl Default for InputPath {
+    fn default() -> Self {
+        Self("{path}.typ".into())
+    }
+}
+
+pub struct SimplePattern(fancy_regex::Regex);
+
+/// Compiles a simple pattern like this:
+///
+/// "{foo} {_}"
+///
+/// Into the following regex:
+///
+/// r"(?s)\A(?P<foo>.*?) (?P<bar>.*?)\z"
+///
+/// ---
+///
+/// Source: https://github.com/nushell/nushell/blob/e8456592fc874ddd959755e607b8dd355663d681/crates/nu-command/src/strings/parse.rs#L279-L338
+///
+/// License: MIT
+impl FromStr for SimplePattern {
+    type Err = anyhow::Error;
+
+    fn from_str(input: &str) -> anyhow::Result<Self> {
+        let mut output = "(?s)\\A".to_string();
+
+        let mut loop_input = input.chars().peekable();
+        loop {
+            let mut before = String::new();
+            while let Some(c) = loop_input.next() {
+                if c == '{' {
+                    // If '{{', still creating a plaintext parse command, but just for a single '{' char
+                    if loop_input.peek() == Some(&'{') {
+                        let _ = loop_input.next();
+                    } else {
+                        break;
+                    }
+                }
+                before.push(c);
+            }
+
+            if !before.is_empty() {
+                output.push_str(&fancy_regex::escape(&before));
+            }
+
+            // Look for column as we're now at one
+            let mut column = String::new();
+            while let Some(c) = loop_input.next() {
+                if c == '}' {
+                    break;
+                }
+                column.push(c);
+
+                if loop_input.peek().is_none() {
+                    bail!("Found opening `{{` without an associated closing `}}`");
+                }
+            }
+
+            if !column.is_empty() {
+                output.push_str("(?");
+                if column == "_" {
+                    // discard placeholder column(s)
+                    output.push(':');
+                } else {
+                    // create capture group for column
+                    output.push_str("P<");
+                    output.push_str(&column);
+                    output.push('>');
+                }
+                output.push_str(".*?)");
+            }
+
+            if before.is_empty() && column.is_empty() {
+                break;
+            }
+        }
+
+        output.push_str("\\z");
+        Ok(Self(fancy_regex::Regex::new(&output)?))
+    }
 }
 
 // ============================================================================
@@ -470,14 +575,17 @@ mod tests {
     #[test]
     fn test_slug_mode_parsing() {
         // Test "full"
-        let config: SiteConfig = toml::from_str(r#"
+        let config: SiteConfig = toml::from_str(
+            r#"
             [base]
             title = "Test"
             description = "Test"
             [build.slug]
             path = "full"
             fragment = "full"
-        "#).unwrap();
+        "#,
+        )
+        .unwrap();
         assert!(matches!(config.build.slug.path, SlugMode::Full));
         assert!(matches!(config.build.slug.fragment, SlugMode::Full));
 
@@ -821,7 +929,10 @@ mod tests {
         "#;
         // This should fail because path_prefix is not a valid config field
         let result: Result<SiteConfig, _> = toml::from_str(config);
-        assert!(result.is_err(), "path_prefix should not be accepted in config");
+        assert!(
+            result.is_err(),
+            "path_prefix should not be accepted in config"
+        );
     }
 
     #[test]
@@ -1045,7 +1156,10 @@ mod tests {
             command = ["npx", "tailwindcss"]
         "#;
         let config: SiteConfig = toml::from_str(config).unwrap();
-        assert_eq!(config.build.css.tailwind.command, vec!["npx", "tailwindcss"]);
+        assert_eq!(
+            config.build.css.tailwind.command,
+            vec!["npx", "tailwindcss"]
+        );
     }
 
     #[test]
@@ -1064,23 +1178,32 @@ mod tests {
     #[test]
     fn test_slug_separator_parsing() {
         // Test "dash"
-        let config: SiteConfig = toml::from_str(r#"
+        let config: SiteConfig = toml::from_str(
+            r#"
             [base]
             title = "Test"
             description = "Test"
             [build.slug]
             separator = "dash"
-        "#).unwrap();
+        "#,
+        )
+        .unwrap();
         assert!(matches!(config.build.slug.separator, SlugSeparator::Dash));
 
         // Test "underscore"
-        let config: SiteConfig = toml::from_str(r#"
+        let config: SiteConfig = toml::from_str(
+            r#"
             [base]
             title = "Test"
             description = "Test"
             [build.slug]
             separator = "underscore"
-        "#).unwrap();
-        assert!(matches!(config.build.slug.separator, SlugSeparator::Underscore));
+        "#,
+        )
+        .unwrap();
+        assert!(matches!(
+            config.build.slug.separator,
+            SlugSeparator::Underscore
+        ));
     }
 }

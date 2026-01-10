@@ -4808,6 +4808,7 @@ dependencies = [
  "ctrlc",
  "deunicode",
  "educe",
+ "fancy-regex",
  "gix",
  "minify-html",
  "notify",

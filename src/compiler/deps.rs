@@ -119,6 +119,8 @@ impl DependencyGraph {
 
 #[cfg(test)]
 mod tests {
+    use core::slice;
+
     use super::*;
 
     fn path(s: &str) -> PathBuf {
@@ -138,7 +140,7 @@ mod tests {
         let content = path("/project/content/index.typ");
         let template = path("/project/templates/base.typ");
 
-        graph.record_dependencies(&content, &[template.clone()]);
+        graph.record_dependencies(&content, slice::from_ref(&template));
 
         // Reverse lookup works
         let dependents = graph.get_dependents(&template).unwrap();
@@ -170,11 +172,11 @@ mod tests {
         let template2 = path("/project/templates/new.typ");
 
         // First: depends on template1
-        graph.record_dependencies(&content, &[template1.clone()]);
+        graph.record_dependencies(&content, slice::from_ref(&template1));
         assert!(graph.get_dependents(&template1).is_some());
 
         // Second: switched to template2
-        graph.record_dependencies(&content, &[template2.clone()]);
+        graph.record_dependencies(&content, slice::from_ref(&template2));
 
         // Old dependency should be cleaned up
         assert!(graph.get_dependents(&template1).is_none());
@@ -190,8 +192,8 @@ mod tests {
         let content2 = path("/project/content/b.typ");
         let shared = path("/project/templates/shared.typ");
 
-        graph.record_dependencies(&content1, &[shared.clone()]);
-        graph.record_dependencies(&content2, &[shared.clone()]);
+        graph.record_dependencies(&content1, slice::from_ref(&shared));
+        graph.record_dependencies(&content2, slice::from_ref(&shared));
 
         let dependents = graph.get_dependents(&shared).unwrap();
         assert_eq!(dependents.len(), 2);
@@ -204,7 +206,7 @@ mod tests {
         let mut graph = DependencyGraph::new();
 
         let template = path("/templates/base.typ");
-        graph.record_dependencies(&path("/a.typ"), &[template.clone()]);
+        graph.record_dependencies(&path("/a.typ"), slice::from_ref(&template));
         graph.record_dependencies(&path("/c.typ"), &[path("/d.typ")]);
 
         graph.clear();

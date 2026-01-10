@@ -324,9 +324,7 @@ fn exec_with_pty(
         .map_err(|_| anyhow::anyhow!("Failed to join output reader thread"))?;
 
     if !status.success() {
-        let msg = format!(
-            "Command `{name}` failed with exit code: {status:?}\n{output_str}"
-        );
+        let msg = format!("Command `{name}` failed with exit code: {status:?}\n{output_str}");
         anyhow::bail!(msg);
     }
 
@@ -662,7 +660,7 @@ mod tests {
         // `false` command returns exit code 1.
         let status = Command::new("false")
             .status()
-            .or_else(|_| Command::new("cmd").args(&["/C", "exit 1"]).status()) // Windows fallback
+            .or_else(|_| Command::new("cmd").args(["/C", "exit 1"]).status()) // Windows fallback
             .unwrap();
 
         static TEST_FILTER: FilterRule = FilterRule::new(&["Ignored:"]);
